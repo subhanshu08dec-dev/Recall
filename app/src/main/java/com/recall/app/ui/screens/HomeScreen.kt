@@ -6,6 +6,17 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.sp
+import com.recall.app.ui.components.ListPanel
+import com.recall.app.ui.components.Panel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +28,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +54,6 @@ import com.recall.app.ui.components.DayPickerDialog
 import com.recall.app.ui.components.EmptyState
 import com.recall.app.ui.components.Hairline
 import com.recall.app.ui.components.RecallSheet
-import com.recall.app.ui.components.SectionHeader
 import com.recall.app.ui.components.StatBlock
 import com.recall.app.ui.components.TopicRow
 import com.recall.app.ui.theme.LocalStatusColors
@@ -94,6 +103,7 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
     val topicsOrNull by vm.activeTopics.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     val revisions by vm.revisions.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
     val actions = rememberTopicActions(vm, today)
     val topics = topicsOrNull ?: return
     val status = LocalStatusColors.current
@@ -103,13 +113,17 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
     val upcoming = topics.filter { it.nextDue in (today + 1)..(today + 7) }
     val doneToday = revisions.count { it.doneOn == today }
     val pending = overdue.size + dueToday.size
+    val total = doneToday + pending
     val ladderProgress = if (topics.isEmpty()) 0f
     else topics.sumOf { it.stage.coerceAtMost(RevisionEngine.LADDER_SIZE) }.toFloat() / (topics.size * RevisionEngine.LADDER_SIZE)
+    val subjects = topics.map { it.exam.trim().lowercase() to it.subject.trim().lowercase() }.distinct().size
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 88.dp),
+        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 96.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
+        // ---------- Header ----------
         item {
             Column(
                 Modifier
@@ -121,33 +135,21 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(Space.s))
-                Text(
-                    when {
-                        topics.isEmpty() -> "Nothing to remember yet."
-                        pending == 0 -> "You're all caught up."
-                        else -> "${Fmt.plural(pending, "topic")} to revise today."
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                if (pending > 0 || doneToday > 0) {
-                    Spacer(Modifier.height(Space.s))
-                    val parts = buildList {
-                        if (overdue.isNotEmpty()) add("${overdue.size} overdue")
-                        if (dueToday.isNotEmpty()) add("${dueToday.size} due today")
-                        if (doneToday > 0) add("$doneToday done")
-                    }
-                    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(Space.m))
-                    val total = doneToday + pending
-                    LinearProgressIndicator(
-                        progress = { if (total == 0) 0f else doneToday.toFloat() / total },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
-                        color = status.done,
-                        trackColor = MaterialTheme.colorScheme.outlineVariant,
-                        drawStopIndicator = {},
+                Spacer(Modifier.height(Space.xs))
+                Text("${greeting()}.", style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+
+        update?.let { u ->
+            item {
+                Panel(Modifier.padding(horizontal = Space.l), onClick = { vm.openUpdate(u) }) {
+                    Text("UPDATE AVAILABLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(Space.xs))
+                    Text("RECALL ${u.versionName} is ready", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Tap to download. Install it over this app — your data is kept.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -155,94 +157,167 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
 
         item { NotificationBanner() }
 
+        // ---------- Hero: what to do today ----------
+        item {
+            Panel(Modifier.padding(horizontal = Space.l), contentPadding = Space.xl) {
+                Text("TODAY'S REVISION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(Space.s))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        pending.toString(),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp, lineHeight = 58.sp),
+                        color = if (overdue.isNotEmpty()) status.overdue else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.width(Space.m))
+                    Text(
+                        when {
+                            topics.isEmpty() -> "Nothing to revise yet"
+                            pending == 0 && doneToday > 0 -> "All done for today"
+                            pending == 0 -> "You're all caught up"
+                            pending == 1 -> "topic to revise"
+                            else -> "topics to revise"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+                Spacer(Modifier.height(Space.l))
+                LinearProgressIndicator(
+                    progress = { if (total == 0) (if (topics.isEmpty()) 0f else 1f) else doneToday.toFloat() / total },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp),
+                    color = status.done,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+                Spacer(Modifier.height(Space.s))
+                Text(
+                    if (total == 0) "No revisions scheduled for today" else "$doneToday of $total done today",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // ---------- Quick stats ----------
+        item {
+            Row(
+                Modifier.padding(horizontal = Space.l),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                StatTile("Overdue", overdue.size.toString(), if (overdue.isNotEmpty()) status.overdue else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                StatTile("Due today", dueToday.size.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                StatTile("Next 7 days", upcoming.size.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+            }
+        }
+
         if (topics.isEmpty()) {
             item {
-                EmptyState(
-                    title = "Add the first topic you finished",
-                    body = "Enter a topic the day you complete it. RECALL plans every revision for you — Day 1, 3, 5, 8 … and then for life.",
-                    action = { TextButton(onClick = onAdd) { Text("Add a topic") } },
-                )
+                Panel(Modifier.padding(horizontal = Space.l)) {
+                    EmptyState(
+                        title = "Add the first topic you finished",
+                        body = "Enter a topic the day you complete it. RECALL plans every revision for you — Day 1, 3, 5, 8 … and then for life.",
+                        action = { TextButton(onClick = onAdd) { Text("Add a topic") } },
+                    )
+                }
             }
             return@LazyColumn
         }
 
+        // ---------- Lists ----------
         if (overdue.isNotEmpty()) {
-            item { SectionHeader("Overdue", count = overdue.size) }
-            items(overdue, key = { "o${it.id}" }) { t ->
-                TopicRow(
-                    t, today, onOpen = { onOpenTopic(t.id) },
-                    onRevised = { actions.revise(t) },
-                    onSnooze = { d -> vm.snooze(t.id, d) },
-                    onReschedule = { actions.reschedule(t) },
-                )
-                Hairline()
-            }
-        }
-
-        item { SectionHeader("Today", count = dueToday.size) }
-        if (dueToday.isEmpty()) {
+            item { BlockTitle("Overdue", overdue.size, "Revise these first", status.overdue) }
             item {
-                Text(
-                    if (overdue.isEmpty()) "Nothing due today." else "Nothing new today — clear the overdue list above.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.s),
-                )
-            }
-        } else {
-            items(dueToday, key = { "t${it.id}" }) { t ->
-                TopicRow(
-                    t, today, onOpen = { onOpenTopic(t.id) },
-                    onRevised = { actions.revise(t) },
-                    onSnooze = { d -> vm.snooze(t.id, d) },
-                    onReschedule = { actions.reschedule(t) },
-                )
-                Hairline()
+                ListPanel {
+                    overdue.forEachIndexed { i, t ->
+                        TopicRow(
+                            t, today, onOpen = { onOpenTopic(t.id) },
+                            onRevised = { actions.revise(t) },
+                            onSnooze = { d -> vm.snooze(t.id, d) },
+                            onReschedule = { actions.reschedule(t) },
+                        )
+                        if (i < overdue.lastIndex) Hairline()
+                    }
+                }
             }
         }
 
-        item { SectionHeader("Next 7 days", count = upcoming.size) }
-        if (upcoming.isEmpty()) {
-            item {
-                Text(
-                    "No revisions in the coming week.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.s),
-                )
-            }
-        } else {
-            items(upcoming, key = { "u${it.id}" }) { t ->
-                TopicRow(t, today, onOpen = { onOpenTopic(t.id) }, onReschedule = { actions.reschedule(t) }, onSnooze = null)
-                Hairline()
-            }
-        }
-
-        item { SectionHeader("Overview") }
+        item { BlockTitle("Due today", dueToday.size, null, MaterialTheme.colorScheme.primary) }
         item {
-            Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.s)) {
+            ListPanel {
+                if (dueToday.isEmpty()) {
+                    Text(
+                        if (overdue.isEmpty()) "Nothing new is due today." else "Nothing new today — clear the overdue list above.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(Space.gutter),
+                    )
+                } else {
+                    dueToday.forEachIndexed { i, t ->
+                        TopicRow(
+                            t, today, onOpen = { onOpenTopic(t.id) },
+                            onRevised = { actions.revise(t) },
+                            onSnooze = { d -> vm.snooze(t.id, d) },
+                            onReschedule = { actions.reschedule(t) },
+                        )
+                        if (i < dueToday.lastIndex) Hairline()
+                    }
+                }
+            }
+        }
+
+        item { BlockTitle("Coming up", upcoming.size, "Next 7 days", MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            ListPanel {
+                if (upcoming.isEmpty()) {
+                    Text(
+                        "No revisions in the coming week.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(Space.gutter),
+                    )
+                } else {
+                    upcoming.forEachIndexed { i, t ->
+                        TopicRow(t, today, onOpen = { onOpenTopic(t.id) }, onReschedule = { actions.reschedule(t) }, onSnooze = null)
+                        if (i < upcoming.lastIndex) Hairline()
+                    }
+                }
+            }
+        }
+
+        // ---------- Overview ----------
+        item { BlockTitle("Overview", null, null, MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Panel(Modifier.padding(horizontal = Space.l)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.l)) {
                     StatBlock(topics.size.toString(), "Topics tracked", Modifier.weight(1f))
+                    StatBlock(subjects.toString(), "Subjects", Modifier.weight(1f))
                     StatBlock(revisions.size.toString(), "Revisions done", Modifier.weight(1f))
-                    StatBlock(
-                        pending.toString(), "Pending", Modifier.weight(1f),
-                        valueColor = if (overdue.isNotEmpty()) status.overdue else MaterialTheme.colorScheme.onSurface,
-                    )
                 }
                 Spacer(Modifier.height(Space.l))
-                Text(
-                    "Ladder progress across all topics · ${(ladderProgress * 100).toInt()}%",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row {
+                    Text(
+                        "Ladder progress, all topics",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("${(ladderProgress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                }
                 Spacer(Modifier.height(Space.s))
                 LinearProgressIndicator(
                     progress = { ladderProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(3.dp),
+                        .height(6.dp),
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
                     drawStopIndicator = {},
                 )
             }
@@ -250,6 +325,45 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
     }
 }
 
+private fun greeting(): String {
+    val h = java.time.LocalTime.now().hour
+    return when {
+        h < 12 -> "Good morning"
+        h < 17 -> "Good afternoon"
+        else -> "Good evening"
+    }
+}
+
+/** Section title above a panel: coloured dot, name, count and an optional hint. */
+@Composable
+fun BlockTitle(title: String, count: Int?, hint: String?, dot: Color) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.gutter, end = Space.gutter, top = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(dot, CircleShape))
+        Spacer(Modifier.width(Space.s))
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (count != null) {
+            Spacer(Modifier.width(Space.s))
+            Text(count.toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.weight(1f))
+        if (hint != null) {
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun StatTile(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Panel(modifier, contentPadding = Space.m) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = valueColor)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
 /** Calm, dismissible-by-fixing banner shown only when notifications are blocked. */
 @Composable
 private fun NotificationBanner() {

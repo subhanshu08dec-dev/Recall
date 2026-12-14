@@ -4,7 +4,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -26,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -48,6 +52,7 @@ import com.recall.app.ui.screens.ProgressScreen
 import com.recall.app.ui.screens.SettingsScreen
 import com.recall.app.ui.screens.TopicDetailScreen
 import com.recall.app.ui.screens.TopicsScreen
+import com.recall.app.ui.components.GridBackdrop
 import com.recall.app.ui.theme.RecallTheme
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
@@ -89,8 +94,10 @@ fun RecallRoot(pendingTopic: Long?, onTopicConsumed: () -> Unit) {
             }
         }
 
+        Box(Modifier.fillMaxSize()) {
+        GridBackdrop()
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
@@ -142,12 +149,13 @@ fun RecallRoot(pendingTopic: Long?, onTopicConsumed: () -> Unit) {
                 }
             }
         }
+        }
     }
 }
 
 @Composable
 private fun BottomBar(nav: NavHostController, route: String?) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f), tonalElevation = 0.dp) {
         tabs.forEach { tab ->
             NavigationBarItem(
                 selected = route == tab.route,

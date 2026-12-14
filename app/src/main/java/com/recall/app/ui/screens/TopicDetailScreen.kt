@@ -65,6 +65,7 @@ import com.recall.app.ui.Fmt
 import com.recall.app.ui.RecallViewModel
 import com.recall.app.ui.components.ConfirmDialog
 import com.recall.app.ui.components.Hairline
+import com.recall.app.ui.components.Panel
 import com.recall.app.ui.components.SectionHeader
 import com.recall.app.ui.components.statusOf
 import com.recall.app.ui.theme.LocalStatusColors
@@ -82,7 +83,7 @@ fun TopicDetailScreen(vm: RecallViewModel, topicId: Long, onBack: () -> Unit, on
     var confirmDelete by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {},
@@ -110,7 +111,7 @@ fun TopicDetailScreen(vm: RecallViewModel, topicId: Long, onBack: () -> Unit, on
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.9f)),
             )
         },
     ) { padding ->
@@ -207,7 +208,7 @@ private fun DetailContent(
                 "Overdue" to if (overdue > 0 && !t.archived) Fmt.plural(overdue.toInt(), "day") else "—",
                 "Tracked for" to Fmt.plural((today - t.completedOn).coerceAtLeast(0).toInt(), "day"),
             )
-            Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.xs)) {
+            Panel(Modifier.padding(horizontal = Space.l)) {
                 facts.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth().padding(vertical = Space.s)) {
                         pair.forEach { (label, value) ->
@@ -257,7 +258,7 @@ private fun DetailContent(
         if (!t.archived) {
             item { SectionHeader("Ahead, if recalled easily") }
             item {
-                Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.xs)) {
+                Panel(Modifier.padding(horizontal = Space.l)) {
                     projection.forEachIndexed { i, d ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             Text("Revision ${t.nextRevisionNumber + i + 1}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))

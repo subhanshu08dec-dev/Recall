@@ -160,7 +160,7 @@ fun ProgressScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
         item { SectionHeader("By exam / course") }
         item {
             Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                active.groupBy { it.exam.ifBlank { "Uncategorised" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER).forEach { (exam, list) ->
+                active.groupBy { it.exam.ifBlank { "Uncategorised" } }.entries.sortedBy { it.key.lowercase() }.forEach { (exam, list) ->
                     val due = list.count { it.nextDue <= today }
                     val progress = list.sumOf { it.stage }.toFloat() / (list.size * RevisionEngine.LADDER_SIZE)
                     Column {

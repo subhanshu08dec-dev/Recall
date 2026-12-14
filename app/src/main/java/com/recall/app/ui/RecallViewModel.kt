@@ -1,9 +1,11 @@
 package com.recall.app.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.recall.app.BuildConfig
 import com.recall.app.RecallApp
 import com.recall.app.backup.BackupCodec
 import com.recall.app.backup.BackupData
@@ -13,6 +15,9 @@ import com.recall.app.data.TopicEntity
 import com.recall.app.domain.Recall
 import com.recall.app.notify.Notifier
 import com.recall.app.notify.ReminderScheduler
+import com.recall.app.update.UpdateChecker
+import com.recall.app.update.UpdateInfo
+import com.recall.app.update.UpdateResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -56,6 +61,51 @@ class RecallViewModel(application: Application) : AndroidViewModel(application) 
     fun onResume() {
         _today.value = LocalDate.now().toEpochDay()
         app.appScope.launch { ReminderScheduler.rearm(app) }
+        if (!autoChecked) {
+            autoChecked = true
+            checkForUpdates(manual = false)
+        }
+    }
+
+    // ---------- Updates ----------
+
+    private var autoChecked = false
+    private val _update = MutableStateFlow<UpdateInfo?>(null)
+    /** Non-null when a newer version has been found. */
+    val update: StateFlow<UpdateInfo?> = _update.asStateFlow()
+    private val _checking = MutableStateFlow(false)
+    val checking: StateFlow<Boolean> = _checking.asStateFlow()
+
+    fun checkForUpdates(manual: Boolean) {
+        if (_checking.value) return
+        _checking.value = true
+        viewModelScope.launch {
+            val r = UpdateChecker.check(BuildConfig.VERSION_CODE)
+            _checking.value = false
+            when (r) {
+                is UpdateResult.Available -> {
+                    _update.value = r.info
+                    if (manual) say("RECALL ${r.info.versionName} is available")
+                }
+                is UpdateResult.UpToDate -> if (manual) say("You have the latest version (${BuildConfig.VERSION_NAME})")
+                UpdateResult.NotVisible -> if (manual) {
+                    say("Opening the releases page — the app can't see releases while the GitHub repository is private")
+                    openUrl(UpdateChecker.RELEASES_PAGE)
+                }
+                is UpdateResult.Failed -> if (manual) say("Couldn't check: ${r.reason}")
+            }
+        }
+    }
+
+    /** Opens the APK download (or the release page) in the browser. */
+    fun openUpdate(info: UpdateInfo) = openUrl(info.apkUrl ?: info.pageUrl)
+
+    private fun openUrl(url: String) {
+        try {
+            app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            say("No browser found to open $url")
+        }
     }
 
     fun topic(id: Long): Flow<TopicEntity?> = repo.topicDao.observe(id)

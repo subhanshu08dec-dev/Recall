@@ -66,6 +66,8 @@ import java.time.format.DateTimeFormatter
 fun SettingsScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val updateInfo by vm.update.collectAsStateWithLifecycle()
+    val checking by vm.checking.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val status = LocalStatusColors.current
 
@@ -265,6 +267,16 @@ fun SettingsScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
 
         item { SectionHeader("About") }
         item {
+            SettingRow(
+                title = if (checking) "Checking for updates…" else "Check for updates",
+                subtitle = updateInfo?.let { "Version ${it.versionName} is available — tap to download" }
+                    ?: "Installed: ${BuildConfig.VERSION_NAME}",
+                onClick = {
+                    val u = updateInfo
+                    if (u != null) vm.openUpdate(u) else vm.checkForUpdates(manual = true)
+                },
+            )
+            Hairline()
             SettingRow(title = "How the schedule works", subtitle = "Day 1, 3, 5, 8 … 360, then every 30–60 days for life", onClick = { showHowItWorks = true })
             Hairline()
             SettingRow(title = "RECALL ${BuildConfig.VERSION_NAME}", subtitle = "Never let learning fade. Works fully offline.", onClick = null)
