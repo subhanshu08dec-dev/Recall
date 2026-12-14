@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,15 +27,23 @@ jobs:
           ./gradlew --no-daemon testDebugUnitTest assembleRelease --stacktrace
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk RECALL-1.0.0.apk
+        run: cp app/build/outputs/apk/release/app-release.apk RECALL-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: RECALL-APK
-          path: RECALL-1.0.0.apk
+          path: RECALL-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-reports
           path: app/build/reports/tests/
+
+      - name: Publish as a GitHub Release (easy download link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" "RECALL-1.0.${{ github.run_number }}.apk" \
+            --title "RECALL 1.0.${{ github.run_number }}" --notes "Install over the existing app. Your data is kept."
