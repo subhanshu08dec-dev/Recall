@@ -3,6 +3,7 @@ package com.recall.app.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings as AndroidSettings
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,6 +19,7 @@ import com.recall.app.notify.Notifier
 import com.recall.app.notify.ReminderScheduler
 import com.recall.app.update.UpdateChecker
 import com.recall.app.update.UpdateInfo
+import com.recall.app.update.UpdateInstaller
 import com.recall.app.update.UpdateResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -98,8 +100,47 @@ class RecallViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Opens the APK download (or the release page) in the browser. */
-    fun openUpdate(info: UpdateInfo) = openUrl(info.apkUrl ?: info.pageUrl)
+    /** Download progress 0–100 while an update is downloading, otherwise null. */
+    private val _download = MutableStateFlow<Int?>(null)
+    val download: StateFlow<Int?> = _download.asStateFlow()
+
+    /**
+     * Downloads the new APK inside the app and opens Android's installer, which replaces
+     * the old version in place (same signing key), keeping all data. Android always shows
+     * its own "Update" confirmation; apps outside the Play Store can't skip it.
+     */
+    fun openUpdate(info: UpdateInfo) {
+        val url = info.apkUrl
+        if (url == null) {
+            openUrl(info.pageUrl)
+            return
+        }
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            say("Allow RECALL to install updates, then come back and tap Update again")
+            openIntent(Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")))
+            return
+        }
+        if (_download.value != null) return
+        _download.value = 0
+        app.appScope.launch {
+            try {
+                val file = UpdateInstaller.download(app, url) { pct -> _download.value = pct }
+                withContext(Dispatchers.Main) { UpdateInstaller.install(app, file) }
+            } catch (e: Exception) {
+                say("Download failed: ${e.message ?: "check your internet"}")
+            } finally {
+                _download.value = null
+            }
+        }
+    }
+
+    private fun openIntent(intent: Intent) {
+        try {
+            app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            say("Couldn't open system settings")
+        }
+    }
 
     private fun openUrl(url: String) {
         try {

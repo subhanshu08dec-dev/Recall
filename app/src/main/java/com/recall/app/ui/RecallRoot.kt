@@ -4,6 +4,23 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +34,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,7 +73,7 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val tabs = listOf(
     Tab("home", "Home", Icons.Outlined.Home),
-    Tab("topics", "My Topics", Icons.Outlined.Bookmarks),
+    Tab("topics", "Topics", Icons.Outlined.Bookmarks),
     Tab("calendar", "Calendar", Icons.Outlined.CalendarMonth),
     Tab("progress", "Progress", Icons.Outlined.Insights),
     Tab("settings", "Settings", Icons.Outlined.Settings),
@@ -155,25 +169,53 @@ fun RecallRoot(pendingTopic: Long?, onTopicConsumed: () -> Unit) {
 
 @Composable
 private fun BottomBar(nav: NavHostController, route: String?) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f), tonalElevation = 0.dp) {
-        tabs.forEach { tab ->
-            NavigationBarItem(
-                selected = route == tab.route,
-                onClick = {
-                    nav.navigate(tab.route) {
-                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val barColor = if (dark) Color(0xFF2A2A2E).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f)
+    val selectedBg = if (dark) Color(0xFF151518) else MaterialTheme.colorScheme.primaryContainer
+    val selected = if (dark) Color(0xFF4DA3FF) else MaterialTheme.colorScheme.primary
+    val idle = MaterialTheme.colorScheme.onSurface
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 6.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(percent = 50),
+            color = barColor,
+            border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)),
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(6.dp)) {
+                tabs.forEach { tab ->
+                    val isSel = route == tab.route
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(if (isSel) selectedBg else Color.Transparent)
+                            .clickable {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                            .semantics { contentDescription = tab.label }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(tab.icon, contentDescription = null, tint = if (isSel) selected else idle, modifier = Modifier.size(24.dp))
+                        Text(
+                            tab.label,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isSel) selected else idle,
+                            maxLines = 1,
+                        )
                     }
-                },
-                icon = { Icon(tab.icon, contentDescription = null) },
-                label = { Text(tab.label, maxLines = 1) },
-                colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                ),
-            )
+                }
+            }
         }
     }
 }

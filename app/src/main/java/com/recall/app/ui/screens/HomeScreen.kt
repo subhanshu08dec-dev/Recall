@@ -104,6 +104,7 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
     val today by vm.today.collectAsStateWithLifecycle()
     val revisions by vm.revisions.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
+    val download by vm.download.collectAsStateWithLifecycle()
     val actions = rememberTopicActions(vm, today)
     val topics = topicsOrNull ?: return
     val status = LocalStatusColors.current
@@ -146,11 +147,25 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
                     Text("UPDATE AVAILABLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(Space.xs))
                     Text("RECALL ${u.versionName} is ready", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Tap to download. Install it over this app — your data is kept.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val pct = download
+                    if (pct != null) {
+                        Spacer(Modifier.height(Space.s))
+                        LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            strokeCap = StrokeCap.Round,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
+                        )
+                        Spacer(Modifier.height(Space.xs))
+                        Text("Downloading… $pct%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text(
+                            "Tap to update. Android will ask you to confirm — your data is kept.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

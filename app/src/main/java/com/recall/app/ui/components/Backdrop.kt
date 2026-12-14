@@ -79,11 +79,11 @@ fun Panel(
     val border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f))
     val shape = RoundedCornerShape(16.dp)
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = shape, color = container, border = border) {
+        Surface(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = shape, color = container, contentColor = MaterialTheme.colorScheme.onSurface, border = border) {
             Column(Modifier.padding(contentPadding), content = content)
         }
     } else {
-        Surface(modifier = modifier.fillMaxWidth(), shape = shape, color = container, border = border) {
+        Surface(modifier = modifier.fillMaxWidth(), shape = shape, color = container, contentColor = MaterialTheme.colorScheme.onSurface, border = border) {
             Column(Modifier.padding(contentPadding), content = content)
         }
     }

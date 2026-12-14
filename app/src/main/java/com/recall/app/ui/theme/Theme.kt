@@ -151,7 +151,10 @@ private fun statusFor(c: ColorScheme, dark: Boolean) = StatusColors(
 @Composable
 fun RecallTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val scheme = if (darkTheme) Dark else Light
-    androidx.compose.runtime.CompositionLocalProvider(LocalStatusColors provides statusFor(scheme, darkTheme)) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalStatusColors provides statusFor(scheme, darkTheme),
+        androidx.compose.material3.LocalContentColor provides scheme.onBackground,
+    ) {
         MaterialTheme(colorScheme = scheme, typography = RecallTypography, shapes = RecallShapes, content = content)
     }
 }

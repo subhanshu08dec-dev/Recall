@@ -29,9 +29,10 @@ jobs:
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk RECALL-1.0.${{ github.run_number }}.apk
 
+      # Backup copy only (GitHub always zips artifacts). Install from the Releases page instead.
       - uses: actions/upload-artifact@v4
         with:
-          name: RECALL-APK
+          name: RECALL-APK-zipped-backup-copy
           path: RECALL-1.0.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
