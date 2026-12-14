@@ -37,8 +37,8 @@ data class TopicEntity(
 
 val TopicEntity.schedule: ScheduleState get() = ScheduleState(stage, nextDue, maintenanceInterval)
 
-/** "SSC CGL · Mathematics · Percentage" with empty parts omitted. */
-val TopicEntity.contextLine: String get() = listOf(exam, subject, chapter).filter { it.isNotBlank() }.joinToString(" · ")
+/** "Indus Valley Civilization · History" (chapter · subject) with empty parts omitted. */
+val TopicEntity.contextLine: String get() = listOf(chapter, subject).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** Number shown in "Revision N is due". */
 val TopicEntity.nextRevisionNumber: Int get() = totalRevisions + 1

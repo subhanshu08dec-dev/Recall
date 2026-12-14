@@ -58,6 +58,22 @@ import com.recall.app.ui.components.TopicRow
 import com.recall.app.ui.theme.LocalStatusColors
 import com.recall.app.domain.Recall
 import com.recall.app.ui.theme.Space
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextOverflow
+import com.recall.app.data.nextRevisionNumber
+import com.recall.app.ui.RevisionGroup
+import com.recall.app.ui.buildRevisionGroups
+import com.recall.app.ui.lectureTitle
 import java.time.LocalDate
 
 /** Shared state for the Revised / Reschedule flows, used by Home, Calendar and Detail. */
@@ -99,14 +115,11 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
     val status = LocalStatusColors.current
 
     val overdue = topics.filter { it.nextDue < today }
-    val dueToday = topics.filter { it.nextDue == today }
-    val upcoming = topics.filter { it.nextDue in (today + 1)..(today + 7) }
+    val dueNow = topics.filter { it.nextDue <= today }
     val doneToday = revisions.count { it.doneOn == today }
-    val pending = overdue.size + dueToday.size
+    val pending = dueNow.size
     val total = doneToday + pending
-    val ladderProgress = if (topics.isEmpty()) 0f
-    else topics.sumOf { it.stage.coerceAtMost(RevisionEngine.LADDER_SIZE) }.toFloat() / (topics.size * RevisionEngine.LADDER_SIZE)
-    val subjects = topics.map { it.exam.trim().lowercase() to it.subject.trim().lowercase() }.distinct().size
+    val groups = buildRevisionGroups(topics, today)
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -207,24 +220,12 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
             }
         }
 
-        // ---------- Quick stats ----------
-        item {
-            Row(
-                Modifier.padding(horizontal = Space.l),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                StatTile("Overdue", overdue.size.toString(), if (overdue.isNotEmpty()) status.overdue else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                StatTile("Due today", dueToday.size.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                StatTile("Next 7 days", upcoming.size.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-            }
-        }
-
         if (topics.isEmpty()) {
             item {
                 Panel(Modifier.padding(horizontal = Space.l)) {
                     EmptyState(
                         title = "Add the first topic you finished",
-                        body = "Enter a topic the day you complete it. RECALL plans every revision for you — Day 1, 3, 5, 8 … and then for life.",
+                        body = "Enter a subject, chapter and topic the day you finish it. RECALL plans every revision for you — and keeps going for life.",
                         action = { TextButton(onClick = onAdd) { Text("Add a topic") } },
                     )
                 }
@@ -232,98 +233,122 @@ fun HomeScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic: 
             return@LazyColumn
         }
 
-        // ---------- Lists ----------
-        if (overdue.isNotEmpty()) {
-            item { BlockTitle("Overdue", overdue.size, "Revise these first", status.overdue) }
+        // ---------- Revision cards: Subject → Chapter → lectures ----------
+        if (groups.isEmpty()) {
             item {
-                ListPanel {
-                    overdue.forEachIndexed { i, t ->
-                        TopicRow(
-                            t, today, onOpen = { onOpenTopic(t.id) },
-                            onRevised = { actions.revise(t) },
-                            onSnooze = { d -> vm.snooze(t.id, d) },
-                            onReschedule = { actions.reschedule(t) },
-                        )
-                        if (i < overdue.lastIndex) Hairline()
-                    }
+                Panel(Modifier.padding(horizontal = Space.l)) {
+                    EmptyState(
+                        title = "Nothing to revise",
+                        body = "Your next revision will appear here on the day it is due.",
+                    )
                 }
             }
-        }
-
-        item { BlockTitle("Due today", dueToday.size, null, MaterialTheme.colorScheme.primary) }
-        item {
-            ListPanel {
-                if (dueToday.isEmpty()) {
-                    Text(
-                        if (overdue.isEmpty()) "Nothing new is due today." else "Nothing new today — clear the overdue list above.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(Space.gutter),
-                    )
-                } else {
-                    dueToday.forEachIndexed { i, t ->
-                        TopicRow(
-                            t, today, onOpen = { onOpenTopic(t.id) },
-                            onRevised = { actions.revise(t) },
-                            onSnooze = { d -> vm.snooze(t.id, d) },
-                            onReschedule = { actions.reschedule(t) },
-                        )
-                        if (i < dueToday.lastIndex) Hairline()
-                    }
-                }
-            }
-        }
-
-        item { BlockTitle("Coming up", upcoming.size, "Next 7 days", MaterialTheme.colorScheme.onSurfaceVariant) }
-        item {
-            ListPanel {
-                if (upcoming.isEmpty()) {
-                    Text(
-                        "No revisions in the coming week.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(Space.gutter),
-                    )
-                } else {
-                    upcoming.forEachIndexed { i, t ->
-                        TopicRow(t, today, onOpen = { onOpenTopic(t.id) }, onReschedule = { actions.reschedule(t) }, onSnooze = null)
-                        if (i < upcoming.lastIndex) Hairline()
-                    }
-                }
-            }
-        }
-
-        // ---------- Overview ----------
-        item { BlockTitle("Overview", null, null, MaterialTheme.colorScheme.onSurfaceVariant) }
-        item {
-            Panel(Modifier.padding(horizontal = Space.l)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.l)) {
-                    StatBlock(topics.size.toString(), "Topics tracked", Modifier.weight(1f))
-                    StatBlock(subjects.toString(), "Subjects", Modifier.weight(1f))
-                    StatBlock(revisions.size.toString(), "Revisions done", Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(Space.l))
-                Row {
-                    Text(
-                        "Ladder progress, all topics",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text("${(ladderProgress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-                }
-                Spacer(Modifier.height(Space.s))
-                LinearProgressIndicator(
-                    progress = { ladderProgress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.outlineVariant,
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
+        } else {
+            item { BlockTitle("To revise", groups.sumOf { it.topics.size }, null, status.due) }
+            items(groups, key = { it.key }) { g ->
+                RevisionCard(
+                    group = g,
+                    today = today,
+                    onOpen = onOpenTopic,
+                    onRevise = { t -> vm.markRevised(t.id, Recall.EASY) },
+                    onReviseAll = { vm.markAllRevised(g.topics.map { it.id }) },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * One revision card per chapter: "Lecture 2, 3, 4, 5" / "Indus Valley Civilization · History"
+ * with a status badge. Tap the card to see and mark the lectures one by one.
+ */
+@Composable
+private fun RevisionCard(
+    group: RevisionGroup,
+    today: Long,
+    onOpen: (Long) -> Unit,
+    onRevise: (TopicEntity) -> Unit,
+    onReviseAll: () -> Unit,
+) {
+    val status = LocalStatusColors.current
+    var open by rememberSaveable(group.key) { mutableStateOf(false) }
+    val overdue = group.topics.count { it.nextDue < today }
+    val badgeColor = if (overdue > 0) status.overdue else status.due
+    val badge = if (overdue > 0) "Overdue" else "Revision Pending"
+    val single = group.topics.size == 1
+
+    Panel(Modifier.padding(horizontal = Space.l), contentPadding = 0.dp) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable { open = !open }
+                .padding(Space.l),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(lectureTitle(group.topics.map { it.name }), style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(Space.xs))
+                    Text(
+                        "${group.chapter} · ${group.subject}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!single) {
+                    Icon(
+                        if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (open) "Hide lectures" else "Show lectures",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.m))
+            Text(
+                badge,
+                style = MaterialTheme.typography.labelMedium,
+                color = badgeColor,
+                modifier = Modifier
+                    .background(badgeColor.copy(alpha = 0.14f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.height(Space.m))
+            Button(
+                onClick = { if (single) onRevise(group.topics.first()) else onReviseAll() },
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.s))
+                Text(if (single) "Mark as revised" else "Mark all revised")
+            }
+        }
+        AnimatedVisibility(visible = open && !single) {
+            Column(Modifier.padding(bottom = Space.xs)) {
+                group.topics.forEach { t ->
+                    Hairline()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpen(t.id) }
+                            .padding(start = Space.l, end = Space.xs, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val late = today - t.nextDue
+                            Text(
+                                "Revision ${t.nextRevisionNumber}" + if (late > 0) " · ${Fmt.plural(late.toInt(), "day")} overdue" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (late > 0) status.overdue else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onRevise(t) }) {
+                            Icon(Icons.Outlined.Check, contentDescription = "Mark ${t.name} as revised", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
             }
         }
     }

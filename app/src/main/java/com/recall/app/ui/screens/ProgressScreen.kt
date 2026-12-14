@@ -52,7 +52,6 @@ fun ProgressScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
     val revisions by vm.revisions.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     val all = allOrNull ?: return
-    val status = LocalStatusColors.current
     val active = all.filter { !it.archived }
 
     val days = revisions.map { it.doneOn }.toHashSet()
@@ -62,18 +61,11 @@ fun ProgressScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
         streak++
         cursor--
     }
-    val last30 = revisions.filter { it.doneOn > today - 30 }
-    val forgot = last30.count { it.recall == Recall.FORGOT.code }
-    val partial = last30.count { it.recall == Recall.PARTIAL.code }
-    val easy = last30.count { it.recall == Recall.EASY.code }
-    val retention = if (last30.isEmpty()) null else (easy * 100 + partial * 50) / last30.size
-
     val thisWeekStart = LocalDate.ofEpochDay(today).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toEpochDay()
     val weeks = (11 downTo 0).map { w ->
         val start = thisWeekStart - w * 7
         revisions.count { it.doneOn in start until start + 7 }
     }
-    val inMaintenance = active.count { RevisionEngine.isMaintenance(it.stage) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -109,8 +101,7 @@ fun ProgressScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
                     StatBlock(active.count { it.nextDue <= today }.toString(), "Pending now", Modifier.weight(1f))
-                    StatBlock(inMaintenance.toString(), "In lifetime mode", Modifier.weight(1f))
-                    StatBlock(retention?.let { "$it%" } ?: "—", "Recall score, 30 days", Modifier.weight(1f))
+                    StatBlock(active.count { it.stage >= RevisionEngine.LADDER_SIZE }.toString(), "In lifetime mode", Modifier.weight(1f))
                 }
             }
         }
@@ -133,73 +124,6 @@ fun ProgressScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
             }
         }
 
-        item { SectionHeader("Recall, last 30 days", count = last30.size) }
-        item {
-            Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.s)) {
-                if (last30.isEmpty()) {
-                    Text("No revisions in the last 30 days.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp)),
-                    ) {
-                        if (forgot > 0) Box(Modifier.weight(forgot.toFloat()).fillMaxSize().background(status.overdue))
-                        if (partial > 0) Box(Modifier.weight(partial.toFloat()).fillMaxSize().background(status.partial))
-                        if (easy > 0) Box(Modifier.weight(easy.toFloat()).fillMaxSize().background(status.done))
-                    }
-                    Spacer(Modifier.height(Space.m))
-                    BreakdownRow("Easily", easy, last30.size, status.done)
-                    BreakdownRow("Partially", partial, last30.size, status.partial)
-                    BreakdownRow("Forgot", forgot, last30.size, status.overdue)
-                }
-            }
-        }
-
-        item { SectionHeader("By exam / course") }
-        item {
-            Column(Modifier.padding(horizontal = Space.gutter, vertical = Space.s), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                active.groupBy { it.exam.ifBlank { "Uncategorised" } }.entries.sortedBy { it.key.lowercase() }.forEach { (exam, list) ->
-                    val due = list.count { it.nextDue <= today }
-                    val progress = list.sumOf { it.stage }.toFloat() / (list.size * RevisionEngine.LADDER_SIZE)
-                    Column {
-                        Row {
-                            Text(exam, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            Text(
-                                "${Fmt.plural(list.size, "topic")}${if (due > 0) " · $due due" else ""}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (due > 0) status.overdue else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                                    .height(3.dp)
-                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BreakdownRow(label: String, n: Int, total: Int, color: Color) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Spacer(Modifier.width(Space.s))
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Text("$n · ${n * 100 / total}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

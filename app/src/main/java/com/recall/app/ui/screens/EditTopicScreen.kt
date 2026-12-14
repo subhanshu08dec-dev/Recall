@@ -51,16 +51,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.domain.RevisionEngine
 import com.recall.app.ui.Fmt
+import com.recall.app.ui.NO_CHAPTER
+import com.recall.app.ui.NO_SUBJECT
 import com.recall.app.ui.RecallViewModel
+import com.recall.app.ui.groupByLabel
+import com.recall.app.ui.normKey
 import com.recall.app.ui.components.DayPickerDialog
 import com.recall.app.ui.theme.Space
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
- * Add or edit a topic. Optimised for speed: name is focused immediately, exam and subject
- * default to the last ones used, the date defaults to today, and "Save & add another"
- * keeps the context for entering several topics in a row.
+ * Add or edit a topic: Subject → Chapter → Topic / lecture. Subject and chapter default to the
+ * last ones used, the date defaults to today, and "Save & add another" keeps the subject and
+ * chapter so several lectures can be entered in a row.
  */
 @Composable
 fun EditTopicScreen(vm: RecallViewModel, topicId: Long?, onDone: () -> Unit) {
@@ -78,7 +82,9 @@ fun EditTopicScreen(vm: RecallViewModel, topicId: Long?, onDone: () -> Unit) {
     var hasRevisions by rememberSaveable { mutableStateOf(false) }
     var showDate by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
+    var subjectError by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val subjectFocus = remember { FocusRequester() }
 
     LaunchedEffect(topicId) {
         if (loaded) return@LaunchedEffect
@@ -89,36 +95,54 @@ fun EditTopicScreen(vm: RecallViewModel, topicId: Long?, onDone: () -> Unit) {
                 notes = t.notes; completedOn = t.completedOn; hasRevisions = t.totalRevisions > 0
             }
         } else {
+            // Start from the last subject and chapter used, so a run of lectures is quick to enter.
             val last = vm.allTopics.first { it != null }?.maxByOrNull { it.createdAt }
             if (last != null) {
-                exam = last.exam
                 subject = last.subject
+                chapter = last.chapter
             }
             delay(150) // let the text field attach before focusing it
-            runCatching { focus.requestFocus() }
+            runCatching { if (subject.isBlank()) subjectFocus.requestFocus() else focus.requestFocus() }
         }
         loaded = true
     }
 
     val topics = all.orEmpty()
-    val examSuggestions = topics.map { it.exam }.filter { it.isNotBlank() }.distinct()
-        .filter { exam.isBlank() || (it.contains(exam, true) && !it.equals(exam, true)) }.take(6)
-    val subjectSuggestions = topics.filter { exam.isBlank() || it.exam.equals(exam, true) }
-        .map { it.subject }.filter { it.isNotBlank() }.distinct()
-        .filter { subject.isBlank() || (it.contains(subject, true) && !it.equals(subject, true)) }.take(6)
+    val subjectGroups = groupByLabel(topics.filter { it.subject.isNotBlank() }, NO_SUBJECT) { it.subject }
+    val subjectSuggestions = subjectGroups.map { it.name }
+        .filter { subject.isBlank() || (it.contains(subject.trim(), true) && !it.equals(subject.trim(), true)) }.take(8)
+    val chapterSuggestions = groupByLabel(
+        topics.filter { normKey(it.subject) == normKey(subject) && it.chapter.isNotBlank() }, NO_CHAPTER,
+    ) { it.chapter }.map { it.name }
+        .filter { chapter.isBlank() || (it.contains(chapter.trim(), true) && !it.equals(chapter.trim(), true)) }.take(8)
+
+    // Re-use the spelling already in the library, so "history" lands in "History".
+    fun canonicalSubject(): String {
+        val typed = subject.trim().replace(Regex("\\s+"), " ")
+        return subjectGroups.firstOrNull { it.key == normKey(typed) }?.name ?: typed
+    }
+    fun canonicalChapter(subj: String): String {
+        val typed = chapter.trim().replace(Regex("\\s+"), " ")
+        val existing = topics.filter { normKey(it.subject) == normKey(subj) && it.chapter.isNotBlank() }
+        return groupByLabel(existing, NO_CHAPTER) { it.chapter }.firstOrNull { it.key == normKey(typed) }?.name ?: typed
+    }
 
     fun save(addAnother: Boolean) {
-        if (name.isBlank()) {
-            nameError = true
-            return
-        }
+        subjectError = subject.isBlank()
+        nameError = name.isBlank()
+        if (subjectError || nameError) return
+        val subj = canonicalSubject()
+        val chap = canonicalChapter(subj)
+        val title = name.trim()
         if (topicId != null) {
-            vm.updateTopic(topicId, name, exam, subject, chapter, notes, completedOn)
+            vm.updateTopic(topicId, title, exam, subj, chap, notes, completedOn)
             onDone()
         } else {
-            vm.addTopic(name, exam, subject, chapter, notes, completedOn)
+            vm.addTopic(title, exam, subj, chap, notes, completedOn)
             if (addAnother) {
-                name = ""; chapter = ""; notes = ""; nameError = false
+                // Keep subject and chapter: the next lecture goes in the same place.
+                subject = subj; chapter = chap
+                name = ""; notes = ""; nameError = false
                 runCatching { focus.requestFocus() }
             } else {
                 onDone()
@@ -147,16 +171,20 @@ fun EditTopicScreen(vm: RecallViewModel, topicId: Long?, onDone: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             Field(
-                value = name, onChange = { name = it; nameError = false }, label = "Topic",
-                placeholder = "e.g. Basic Percentage Concepts",
-                modifier = Modifier.focusRequester(focus),
-                isError = nameError, supporting = if (nameError) "A topic name is required" else null,
+                value = subject, onChange = { subject = it; subjectError = false }, label = "Subject",
+                placeholder = "e.g. History, Mathematics",
+                modifier = Modifier.focusRequester(subjectFocus),
+                isError = subjectError, supporting = if (subjectError) "Choose or type a subject" else null,
             )
-            Field(value = exam, onChange = { exam = it }, label = "Exam / course", placeholder = "e.g. SSC CGL, IGNOU B.Sc.")
-            Suggestions(examSuggestions) { exam = it }
-            Field(value = subject, onChange = { subject = it }, label = "Subject", placeholder = "e.g. Mathematics")
-            Suggestions(subjectSuggestions) { subject = it }
-            Field(value = chapter, onChange = { chapter = it }, label = "Chapter (optional)", placeholder = "e.g. Percentage")
+            Suggestions(subjectSuggestions) { subject = it; subjectError = false }
+            Field(value = chapter, onChange = { chapter = it }, label = "Chapter (optional)", placeholder = "e.g. Indus Valley Civilization")
+            Suggestions(chapterSuggestions) { chapter = it }
+            Field(
+                value = name, onChange = { name = it; nameError = false }, label = "Topic / lecture",
+                placeholder = "e.g. Lecture 2, or Profit and Loss",
+                modifier = Modifier.focusRequester(focus),
+                isError = nameError, supporting = if (nameError) "A topic name is required" else "Put the lecture number in the name, e.g. “Lecture 3”.",
+            )
 
             DateField(
                 label = "Completed on",

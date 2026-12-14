@@ -180,14 +180,29 @@ class RecallViewModel(application: Application) : AndroidViewModel(application) 
         say("Changes saved")
     }
 
-    private var lastRevised = 0L to -1L
+    private val recentlyRevised = HashMap<Long, Long>()
+
+    /** One tap must count once: a repeated tap on the same topic within ~1s is ignored. */
+    private fun claim(id: Long): Boolean {
+        val now = System.currentTimeMillis()
+        val last = recentlyRevised[id]
+        if (last != null && now - last < 1200) return false
+        recentlyRevised[id] = now
+        return true
+    }
 
     fun markRevised(id: Long, recall: Recall) {
-        // One tap must count once: ignore a repeated tap on the same topic within a second.
-        val now = System.currentTimeMillis()
-        if (lastRevised.second == id && now - lastRevised.first < 1200) return
-        lastRevised = now to id
-        recordRevision(id, recall)
+        if (claim(id)) recordRevision(id, recall)
+    }
+
+    /** Marks several topics (a whole chapter card) as revised with a single message. */
+    fun markAllRevised(ids: List<Long>) {
+        val fresh = ids.filter { claim(it) }
+        if (fresh.isEmpty()) return
+        write {
+            fresh.forEach { repo.markRevised(it, Recall.EASY) }
+            say(if (fresh.size == 1) "1 topic revised" else "${fresh.size} topics revised")
+        }
     }
 
     private fun recordRevision(id: Long, recall: Recall) = write {

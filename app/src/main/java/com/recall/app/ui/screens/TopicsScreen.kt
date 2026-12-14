@@ -36,9 +36,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,6 +64,10 @@ import com.recall.app.ui.components.Panel
 import com.recall.app.ui.components.TopicRow
 import com.recall.app.ui.theme.LocalStatusColors
 import com.recall.app.ui.theme.Space
+import com.recall.app.ui.NO_CHAPTER
+import com.recall.app.ui.NO_SUBJECT
+import com.recall.app.ui.NaturalOrder
+import com.recall.app.ui.groupByLabel
 
 private fun label(s: String, fallback: String) = s.trim().ifBlank { fallback }
 
@@ -75,20 +76,17 @@ fun TopicsScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic
     val all by vm.allTopics.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var bySubject by rememberSaveable { mutableStateOf(true) }
-    var exam by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val topics = all ?: return
 
     val pool = topics.filter { it.archived == showArchived }
-    val exams = pool.map { label(it.exam, "Other") }.distinct().sortedBy { it.lowercase() }
-    val filtered = pool.filter { exam == null || label(it.exam, "Other") == exam }
     val q = query.trim()
     val searching = q.isNotEmpty()
-    val results = if (!searching) emptyList() else filtered.filter { t ->
-        listOf(t.name, t.exam, t.subject, t.chapter, t.notes).any { it.contains(q, ignoreCase = true) }
-    }.sortedBy { it.name.lowercase() }
+    val results = if (!searching) emptyList() else pool.filter { t ->
+        listOf(t.name, t.subject, t.chapter, t.notes).any { it.contains(q, ignoreCase = true) }
+    }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+    val subjects = groupByLabel(pool, NO_SUBJECT) { it.subject }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -104,7 +102,7 @@ fun TopicsScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic
                 Text("My Topics", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    "${Fmt.plural(topics.count { !it.archived }, "active topic")} · ${topics.count { it.archived }} archived",
+                    "${Fmt.plural(topics.count { !it.archived }, "topic")} · ${Fmt.plural(groupByLabel(topics.filter { !it.archived }, NO_SUBJECT) { it.subject }.size, "subject")}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -113,7 +111,7 @@ fun TopicsScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search topics, subjects, notes") },
+                    placeholder = { Text("Search subject, chapter or topic") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -129,125 +127,59 @@ fun TopicsScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),
                 )
-                Spacer(Modifier.height(Space.m))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = bySubject,
-                        onClick = { bySubject = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) { Text("By subject") }
-                    SegmentedButton(
-                        selected = !bySubject,
-                        onClick = { bySubject = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) { Text("All topics") }
-                }
-            }
-        }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Space.gutter),
-                horizontalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                item {
-                    FilterChip(
-                        selected = exam == null,
-                        onClick = { exam = null },
-                        label = { Text("All exams") },
-                    )
-                }
-                items(exams) { e ->
-                    FilterChip(
-                        selected = exam == e,
-                        onClick = { exam = if (exam == e) null else e },
-                        label = { Text(e) },
-                    )
-                }
-                item {
+                if (topics.any { it.archived }) {
+                    Spacer(Modifier.height(Space.m))
                     FilterChip(
                         selected = showArchived,
-                        onClick = { showArchived = !showArchived; exam = null },
-                        label = { Text("Archived") },
+                        onClick = { showArchived = !showArchived },
+                        label = { Text("Archived (${topics.count { it.archived }})") },
                     )
                 }
             }
         }
 
         when {
-            topics.isEmpty() || filtered.isEmpty() || (searching && results.isEmpty()) -> item {
+            pool.isEmpty() || (searching && results.isEmpty()) -> item {
                 Panel(Modifier.padding(horizontal = Space.l)) {
                     EmptyState(
                         title = when {
                             topics.isEmpty() -> "No topics yet"
                             searching -> "No matches"
-                            showArchived -> "Nothing archived"
-                            else -> "Nothing here"
+                            else -> "Nothing archived"
                         },
                         body = when {
-                            topics.isEmpty() -> "Tap “Add topic” after you finish studying something."
-                            searching -> "Try a different word or clear the filters."
-                            showArchived -> "Archived topics keep their full history but stop sending reminders."
-                            else -> "Try another exam filter."
+                            topics.isEmpty() -> "Tap + after you finish studying something. Topics are filed under their subject and chapter automatically."
+                            searching -> "Try a different word."
+                            else -> "Archived topics keep their history but stop sending reminders."
                         },
                     )
                 }
             }
 
-            searching || !bySubject -> {
-                val list = if (searching) results else filtered.sortedWith(
-                    compareBy({ it.exam.lowercase() }, { it.subject.lowercase() }, { it.chapter.lowercase() }, { it.name.lowercase() }),
-                )
-                item {
-                    ListPanel {
-                        list.forEachIndexed { i, t ->
-                            TopicRow(t, today, onOpen = { onOpenTopic(t.id) })
-                            if (i < list.lastIndex) Hairline()
-                        }
+            searching -> item {
+                ListPanel {
+                    results.forEachIndexed { i, t ->
+                        TopicRow(t, today, onOpen = { onOpenTopic(t.id) })
+                        if (i < results.lastIndex) Hairline()
                     }
                 }
             }
 
-            else -> {
-                // ---------- Subject dashboard ----------
-                val subjectCount = filtered.map { label(it.exam, "Other") to label(it.subject, "General") }.distinct().size
-                item {
-                    Row(Modifier.padding(horizontal = Space.l), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        StatTile("Exams", filtered.map { label(it.exam, "Other") }.distinct().size.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                        StatTile("Subjects", subjectCount.toString(), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                        StatTile("Topics", filtered.size.toString(), MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                    }
-                }
-                val byExam = filtered.groupBy { label(it.exam, "Other") }.entries.sortedBy { it.key.lowercase() }
-                byExam.forEach { (examName, examTopics) ->
-                    val dueInExam = examTopics.count { !it.archived && it.nextDue <= today }
-                    item(key = "exam-$examName") {
-                        BlockTitle(
-                            examName,
-                            examTopics.size,
-                            if (dueInExam > 0) "$dueInExam due" else null,
-                            if (dueInExam > 0) LocalStatusColors.current.overdue else MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    val bySubjectMap = examTopics.groupBy { label(it.subject, "General") }.entries.sortedBy { it.key.lowercase() }
-                    bySubjectMap.forEach { (subjectName, subjectTopics) ->
-                        val key = "$examName/$subjectName"
-                        item(key = key) {
-                            SubjectCard(
-                                subject = subjectName,
-                                topics = subjectTopics,
-                                today = today,
-                                expanded = expanded[key] == true,
-                                onToggle = { expanded[key] = expanded[key] != true },
-                                onOpenTopic = onOpenTopic,
-                            )
-                        }
-                    }
-                }
+            else -> items(subjects, key = { it.key }) { subject ->
+                SubjectCard(
+                    subject = subject.name,
+                    topics = subject.items,
+                    today = today,
+                    expanded = expanded[subject.key] == true,
+                    onToggle = { expanded[subject.key] = expanded[subject.key] != true },
+                    onOpenTopic = onOpenTopic,
+                )
             }
         }
     }
 }
 
+/** Subject card: expands into its chapters, each listing its topics / lectures. */
 @Composable
 private fun SubjectCard(
     subject: String,
@@ -259,90 +191,63 @@ private fun SubjectCard(
 ) {
     val status = LocalStatusColors.current
     val due = topics.count { !it.archived && it.nextDue <= today }
-    val revisions = topics.sumOf { it.totalRevisions }
-    val progress = topics.sumOf { it.stage.coerceAtMost(RevisionEngine.LADDER_SIZE) }.toFloat() /
-        (topics.size * RevisionEngine.LADDER_SIZE).coerceAtLeast(1)
-    val lastStudied = topics.maxOfOrNull { it.lastRevisedOn ?: it.completedOn }
-    val chapters = topics.groupBy { label(it.chapter, "General") }.entries.sortedBy { it.key.lowercase() }
+    val chapters = groupByLabel(topics, NO_CHAPTER) { it.chapter }
 
     Panel(Modifier.padding(horizontal = Space.l), contentPadding = 0.dp) {
-        Column(
+        Row(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
                 .padding(Space.l),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(subject, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOf(
-                            Fmt.plural(topics.size, "topic"),
-                            Fmt.plural(chapters.size, "chapter"),
-                            Fmt.plural(revisions, "revision"),
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (due > 0) {
-                    Text(
-                        "$due due",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = status.overdue,
-                        modifier = Modifier
-                            .background(status.overdue.copy(alpha = 0.12f), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                    Spacer(Modifier.width(Space.xs))
-                }
-                Icon(
-                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = if (expanded) "Collapse $subject" else "Show topics in $subject",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(Space.m))
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            Spacer(Modifier.height(Space.xs))
-            Row {
+            Column(Modifier.weight(1f)) {
+                Text(subject, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "Ladder ${(progress * 100).toInt()}%",
+                    listOf(Fmt.plural(chapters.size, "chapter"), Fmt.plural(topics.size, "topic")).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
                 )
-                if (lastStudied != null) {
-                    Text(
-                        "Last studied ${Fmt.date(lastStudied, today)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
+            if (due > 0) {
+                Text(
+                    "$due due",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = status.overdue,
+                    modifier = Modifier
+                        .background(status.overdue.copy(alpha = 0.12f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Spacer(Modifier.width(Space.xs))
+            }
+            Icon(
+                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) "Collapse $subject" else "Show chapters in $subject",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         AnimatedVisibility(visible = expanded) {
             Column(Modifier.padding(bottom = Space.s)) {
-                Hairline(Modifier.padding(end = Space.l))
-                chapters.forEach { (chapter, list) ->
-                    Text(
-                        chapter.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = Space.l, end = Space.l, top = Space.m, bottom = Space.xs),
-                    )
-                    list.sortedBy { it.completedOn }.forEach { t ->
+                chapters.forEach { chapter ->
+                    Hairline()
+                    Row(
+                        Modifier.padding(start = Space.l, end = Space.l, top = Space.m, bottom = Space.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            chapter.name.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            Fmt.plural(chapter.items.size, "topic"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    chapter.items.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }.forEach { t ->
                         CompactTopic(t, today, onClick = { onOpenTopic(t.id) })
                     }
                 }
@@ -369,26 +274,12 @@ private fun CompactTopic(t: TopicEntity, today: Long, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(8.dp).background(dot, CircleShape))
         Spacer(Modifier.width(Space.m))
-        Column(Modifier.weight(1f)) {
-            Text(t.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                "Done ${Fmt.date(t.completedOn, today)} · ${Fmt.plural(t.totalRevisions, "revision")}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(t.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(Space.s))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                if (t.archived) "Archived" else Fmt.relative(t.nextDue, today),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (t.nextDue <= today && !t.archived) dot else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                if (RevisionEngine.isMaintenance(t.stage)) "Lifetime" else "Rev ${t.nextRevisionNumber}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            if (t.archived) "Archived" else Fmt.relative(t.nextDue, today),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (t.nextDue <= today && !t.archived) dot else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
