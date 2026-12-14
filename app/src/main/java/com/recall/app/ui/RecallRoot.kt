@@ -67,16 +67,24 @@ import com.recall.app.ui.screens.SettingsScreen
 import com.recall.app.ui.screens.TopicDetailScreen
 import com.recall.app.ui.screens.TopicsScreen
 import com.recall.app.ui.components.GridBackdrop
+import com.recall.app.ui.components.LiquidBarHeight
+import com.recall.app.ui.components.LiquidTabBar
+import com.recall.app.ui.components.NavTab
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.recall.app.ui.theme.RecallTheme
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab("home", "Home", Icons.Outlined.Home),
-    Tab("topics", "Topics", Icons.Outlined.Bookmarks),
-    Tab("calendar", "Calendar", Icons.Outlined.CalendarMonth),
-    Tab("progress", "Progress", Icons.Outlined.Insights),
-    Tab("settings", "Settings", Icons.Outlined.Settings),
+    NavTab("home", "Home", Icons.Outlined.Home),
+    NavTab("topics", "Topics", Icons.Outlined.Bookmarks),
+    NavTab("calendar", "Calendar", Icons.Outlined.CalendarMonth),
+    NavTab("progress", "Progress", Icons.Outlined.Insights),
+    NavTab("settings", "Settings", Icons.Outlined.Settings),
 )
 
 @Composable
@@ -108,15 +116,29 @@ fun RecallRoot(pendingTopic: Long?, onTopicConsumed: () -> Unit) {
             }
         }
 
+        val backdrop = rememberGraphicsLayer()
+        val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // Room reserved for the floating glass bar (bar + its margins + system navigation).
+        val barSpace = if (isTab) LiquidBarHeight + 20.dp + navInset else 0.dp
         Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    // Record everything on screen so the glass bar can blur and magnify it.
+                    backdrop.record { this@drawWithContent.drawContent() }
+                    drawLayer(backdrop)
+                },
+        ) {
         GridBackdrop()
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = barSpace)) },
             floatingActionButton = {
                 if (route == "home" || route == "topics") {
                     ExtendedFloatingActionButton(
+                        modifier = Modifier.padding(bottom = barSpace),
                         onClick = { nav.navigate("edit") },
                         icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                         text = { Text("Add topic") },
@@ -125,10 +147,8 @@ fun RecallRoot(pendingTopic: Long?, onTopicConsumed: () -> Unit) {
                     )
                 }
             },
-            bottomBar = {
-                if (isTab) BottomBar(nav, route)
-            },
-        ) { padding ->
+        ) { _ ->
+            val padding = PaddingValues(bottom = barSpace)
             val openTopic: (Long) -> Unit = { id -> nav.navigate("topic/$id") }
             NavHost(
                 navController = nav,
@@ -164,58 +184,24 @@ fun RecallRoot(pendingTopic: Long?, onTopicConsumed: () -> Unit) {
             }
         }
         }
-    }
-}
-
-@Composable
-private fun BottomBar(nav: NavHostController, route: String?) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val barColor = if (dark) Color(0xFF2A2A2E).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f)
-    val selectedBg = if (dark) Color(0xFF151518) else MaterialTheme.colorScheme.primaryContainer
-    val selected = if (dark) Color(0xFF4DA3FF) else MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.onSurface
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 6.dp),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(percent = 50),
-            color = barColor,
-            border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)),
-            shadowElevation = 8.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(Modifier.padding(6.dp)) {
-                tabs.forEach { tab ->
-                    val isSel = route == tab.route
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(if (isSel) selectedBg else Color.Transparent)
-                            .clickable {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
-                            .semantics { contentDescription = tab.label }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Icon(tab.icon, contentDescription = null, tint = if (isSel) selected else idle, modifier = Modifier.size(24.dp))
-                        Text(
-                            tab.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (isSel) selected else idle,
-                            maxLines = 1,
-                        )
+        if (isTab) {
+            LiquidTabBar(
+                tabs = tabs,
+                selected = tabs.indexOfFirst { it.route == route },
+                onSelect = { i ->
+                    val target = tabs[i].route
+                    if (target != route) {
+                        nav.navigate(target) {
+                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     }
-                }
-            }
+                },
+                backdrop = backdrop,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
         }
     }
 }
