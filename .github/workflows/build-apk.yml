@@ -25,7 +25,9 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease --stacktrace 2>&1 | tee build.log
+          # Two separate runs: debug and release must not write Room's schema file at the same time.
+          ./gradlew --no-daemon assembleRelease --stacktrace 2>&1 | tee build.log
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace 2>&1 | tee -a build.log
 
       - name: Report build errors
         if: failure()
