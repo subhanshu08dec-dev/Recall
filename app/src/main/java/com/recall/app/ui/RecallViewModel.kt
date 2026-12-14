@@ -1,0 +1,175 @@
+package com.recall.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.recall.app.RecallApp
+import com.recall.app.backup.BackupCodec
+import com.recall.app.backup.BackupData
+import com.recall.app.data.RevisionLogEntity
+import com.recall.app.data.Settings
+import com.recall.app.data.TopicEntity
+import com.recall.app.domain.Recall
+import com.recall.app.notify.Notifier
+import com.recall.app.notify.ReminderScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+
+/** Activity-scoped ViewModel shared by all screens. Writes run in the app scope so they finish even if the screen closes. */
+class RecallViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as RecallApp
+    private val repo = app.repository
+    private val settingsStore = app.settings
+
+    private val _today = MutableStateFlow(LocalDate.now().toEpochDay())
+    val today: StateFlow<Long> = _today.asStateFlow()
+
+    /** null until the database has answered, so screens don't flash an empty state. */
+    val activeTopics: StateFlow<List<TopicEntity>?> =
+        repo.topicDao.observeActive().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val allTopics: StateFlow<List<TopicEntity>?> =
+        repo.topicDao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val revisions: StateFlow<List<RevisionLogEntity>> =
+        repo.logDao.observeRevisions().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val settings: StateFlow<Settings> =
+        settingsStore.flow.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages
+
+    /** Called on every resume: picks up a new calendar day and re-arms reminders. */
+    fun onResume() {
+        _today.value = LocalDate.now().toEpochDay()
+        app.appScope.launch { ReminderScheduler.rearm(app) }
+    }
+
+    fun topic(id: Long): Flow<TopicEntity?> = repo.topicDao.observe(id)
+    fun history(id: Long): Flow<List<RevisionLogEntity>> = repo.logDao.observeFor(id)
+
+    private fun say(msg: String) {
+        _messages.tryEmit(msg)
+    }
+
+    private fun write(block: suspend () -> Unit) {
+        app.appScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                say("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    // ---------- Topics ----------
+
+    fun addTopic(name: String, exam: String, subject: String, chapter: String, notes: String, completedOn: Long) = write {
+        val id = repo.addTopic(name, exam, subject, chapter, notes, completedOn)
+        val t = repo.topicDao.get(id)
+        say("Saved. First revision ${t?.let { Fmt.phrase(it.nextDue, repo.today()) } ?: "scheduled"}.")
+    }
+
+    fun updateTopic(id: Long, name: String, exam: String, subject: String, chapter: String, notes: String, completedOn: Long) = write {
+        repo.updateTopic(id, name, exam, subject, chapter, notes, completedOn)
+        say("Changes saved")
+    }
+
+    fun markRevised(id: Long, recall: Recall) = write {
+        repo.markRevised(id, recall)
+        val t = repo.topicDao.get(id)
+        if (t != null) say("Next revision ${Fmt.phrase(t.nextDue, repo.today())}")
+    }
+
+    fun snooze(id: Long, days: Int) = write {
+        repo.snooze(id, days)
+        say(if (days == 1) "Snoozed until tomorrow" else "Snoozed for $days days")
+    }
+
+    fun reschedule(id: Long, date: Long) = write {
+        repo.reschedule(id, date)
+        say("Moved to ${Fmt.date(date)}")
+    }
+
+    fun setArchived(id: Long, archived: Boolean) = write {
+        repo.setArchived(id, archived)
+        say(if (archived) "Archived. History kept; reminders paused." else "Restored to your revision schedule")
+    }
+
+    fun delete(id: Long) = write {
+        repo.delete(id)
+        say("Topic deleted")
+    }
+
+    // ---------- Settings ----------
+
+    fun setReminderTime(hour: Int, minute: Int) = write {
+        settingsStore.setReminderTime(hour, minute)
+        ReminderScheduler.schedule(app, hour, minute)
+        say("Daily reminder set for ${Fmt.time(hour, minute)}")
+    }
+
+    fun setIndividual(value: Boolean) = write { settingsStore.setIndividualReminders(value) }
+    fun setTheme(mode: Int) = write { settingsStore.setThemeMode(mode) }
+    fun setAutoBackup(value: Boolean) = write { settingsStore.setAutoBackup(value) }
+
+    fun sendTestNotification() = write {
+        if (!Notifier.canPost(app)) {
+            say("Notifications are turned off for RECALL")
+        } else {
+            Notifier.postDaily(app, force = true)
+        }
+    }
+
+    // ---------- Backup ----------
+
+    fun exportJson(uri: Uri) = write {
+        val json = repo.exportJson()
+        writeUri(uri, json)
+        say("Backup saved (${repo.topicDao.all().size} topics)")
+    }
+
+    fun exportCsv(uri: Uri) = write {
+        writeUri(uri, repo.exportCsv())
+        say("CSV exported")
+    }
+
+    /** Reads and validates a backup without changing anything. */
+    suspend fun readBackup(uri: Uri): Result<BackupData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val text = app.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?: throw IllegalArgumentException("Could not open the file.")
+            BackupCodec.decode(text)
+        }
+    }
+
+    suspend fun readBackup(file: File): Result<BackupData> = withContext(Dispatchers.IO) {
+        runCatching { BackupCodec.decode(file.readText(Charsets.UTF_8)) }
+    }
+
+    fun restore(data: BackupData, replace: Boolean) = write {
+        val r = repo.import(data, replace)
+        say(
+            if (r.replaced) "Restored ${Fmt.plural(r.added, "topic")}. Your previous data was saved first."
+            else "Added ${Fmt.plural(r.added, "topic")}; ${r.skipped} already present",
+        )
+    }
+
+    private suspend fun writeUri(uri: Uri, text: String) = withContext(Dispatchers.IO) {
+        val out = app.contentResolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("Could not open the file")
+        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+    }
+}
