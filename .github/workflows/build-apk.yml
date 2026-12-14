@@ -24,7 +24,14 @@ jobs:
       - name: Run scheduling tests and build the APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease --stacktrace
+          set -o pipefail
+          ./gradlew --no-daemon testDebugUnitTest assembleRelease --stacktrace 2>&1 | tee build.log
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          msg=$(grep -E "^e: |error:|What went wrong|FAILED" -A2 build.log | head -80 | sed -e 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Build failed::${msg}"
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk RECALL-1.0.${{ github.run_number }}.apk

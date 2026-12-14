@@ -92,7 +92,7 @@ fun TopicsScreen(vm: RecallViewModel, contentPadding: PaddingValues, onOpenTopic
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 96.dp),
+        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + Space.xl),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         item {
