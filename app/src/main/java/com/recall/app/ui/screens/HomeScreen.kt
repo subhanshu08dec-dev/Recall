@@ -53,10 +53,10 @@ import com.recall.app.ui.SystemSettings
 import com.recall.app.ui.components.DayPickerDialog
 import com.recall.app.ui.components.EmptyState
 import com.recall.app.ui.components.Hairline
-import com.recall.app.ui.components.RecallSheet
 import com.recall.app.ui.components.StatBlock
 import com.recall.app.ui.components.TopicRow
 import com.recall.app.ui.theme.LocalStatusColors
+import com.recall.app.domain.Recall
 import com.recall.app.ui.theme.Space
 import java.time.LocalDate
 
@@ -68,20 +68,8 @@ class TopicActions(
 
 @Composable
 fun rememberTopicActions(vm: RecallViewModel, today: Long): TopicActions {
-    var revising by remember { mutableStateOf<TopicEntity?>(null) }
     var rescheduling by remember { mutableStateOf<TopicEntity?>(null) }
 
-    revising?.let { t ->
-        RecallSheet(
-            topic = t,
-            today = today,
-            onDismiss = { revising = null },
-            onPick = { r ->
-                vm.markRevised(t.id, r)
-                revising = null
-            },
-        )
-    }
     rescheduling?.let { t ->
         DayPickerDialog(
             initial = maxOf(t.nextDue, today + 1),
@@ -95,7 +83,8 @@ fun rememberTopicActions(vm: RecallViewModel, today: Long): TopicActions {
             },
         )
     }
-    return remember(vm) { TopicActions(revise = { revising = it }, reschedule = { rescheduling = it }) }
+    // One tap: the revision is recorded and the next one is scheduled on the lifetime ladder.
+    return remember(vm) { TopicActions(revise = { vm.markRevised(it.id, Recall.EASY) }, reschedule = { rescheduling = it }) }
 }
 
 @Composable

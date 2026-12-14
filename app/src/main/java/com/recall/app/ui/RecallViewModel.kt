@@ -180,7 +180,17 @@ class RecallViewModel(application: Application) : AndroidViewModel(application) 
         say("Changes saved")
     }
 
-    fun markRevised(id: Long, recall: Recall) = write {
+    private var lastRevised = 0L to -1L
+
+    fun markRevised(id: Long, recall: Recall) {
+        // One tap must count once: ignore a repeated tap on the same topic within a second.
+        val now = System.currentTimeMillis()
+        if (lastRevised.second == id && now - lastRevised.first < 1200) return
+        lastRevised = now to id
+        recordRevision(id, recall)
+    }
+
+    private fun recordRevision(id: Long, recall: Recall) = write {
         repo.markRevised(id, recall)
         val t = repo.topicDao.get(id)
         if (t != null) say("Next revision ${Fmt.phrase(t.nextDue, repo.today())}")
