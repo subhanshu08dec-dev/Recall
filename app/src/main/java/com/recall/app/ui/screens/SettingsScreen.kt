@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -53,6 +56,7 @@ import com.recall.app.ui.Fmt
 import com.recall.app.ui.RecallViewModel
 import com.recall.app.ui.SystemSettings
 import com.recall.app.ui.components.Hairline
+import com.recall.app.ui.components.Panel
 import com.recall.app.ui.components.SectionHeader
 import com.recall.app.ui.components.TimePickerDialog
 import com.recall.app.ui.theme.LocalStatusColors
@@ -210,6 +214,43 @@ fun SettingsScreen(vm: RecallViewModel, contentPadding: PaddingValues) {
                         ) { Text(label) }
                     }
                 }
+            }
+        }
+
+        item { SectionHeader("Move to another phone") }
+        item {
+            Panel(Modifier.padding(horizontal = Space.l)) {
+                Text("Export data", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Saves every topic and the complete revision history in one file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Space.m))
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Button(onClick = { exportJson.launch("recall-data-$stamp.json") }, modifier = Modifier.weight(1f)) { Text("Save file") }
+                    OutlinedButton(onClick = { vm.shareBackup() }, modifier = Modifier.weight(1f)) { Text("Share…") }
+                }
+                Spacer(Modifier.height(Space.l))
+                Hairline(Modifier.padding(end = 0.dp))
+                Spacer(Modifier.height(Space.l))
+                Text("Import data", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Choose a RECALL data file. You'll see what's inside before anything changes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(Space.m))
+                Button(
+                    onClick = { importJson.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Import data file") }
+                Spacer(Modifier.height(Space.l))
+                Text(
+                    "To switch phones:\n1. Here, tap Share… and send the file to yourself (Drive, WhatsApp, Telegram, Nearby Share) — or Save file.\n2. Install RECALL on the new phone.\n3. Open Settings → Import data file and pick that file.\nAll topics, dates and history move across; reminders continue on the new phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

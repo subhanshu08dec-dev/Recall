@@ -3,6 +3,7 @@ package com.recall.app.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.recall.app.BuildConfig
@@ -195,6 +196,24 @@ class RecallViewModel(application: Application) : AndroidViewModel(application) 
     fun exportCsv(uri: Uri) = write {
         writeUri(uri, repo.exportCsv())
         say("CSV exported")
+    }
+
+    /** Writes a full backup to a temporary file and opens Android's share sheet (WhatsApp, Drive, Nearby Share…). */
+    fun shareBackup() = write {
+        val json = repo.exportJson()
+        val dir = File(app.cacheDir, "exports").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = File(dir, "recall-data-${LocalDate.now()}.json")
+        file.writeText(json, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "RECALL data backup")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "Send RECALL data").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        withContext(Dispatchers.Main) { app.startActivity(chooser) }
     }
 
     /** Reads and validates a backup without changing anything. */
