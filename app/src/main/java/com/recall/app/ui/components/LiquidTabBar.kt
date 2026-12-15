@@ -70,8 +70,8 @@ data class NavTab(val route: String, val label: String, val icon: ImageVector)
 
 /** Height of the glass tab bar; the + button beside it is a circle of the same size. */
 val LiquidBarHeight = 62.dp
-private val LensWidth = 88.dp
-private val LensHeight = 78.dp
+private val LensWidth = 82.dp
+private val LensHeight = 74.dp
 private const val Magnify = 1.3f
 
 /**
@@ -117,6 +117,14 @@ fun LiquidTabBar(
     val lensX = remember { Animatable(0f) }
     val lensScale = remember { Animatable(0f) }
     val press = remember { Animatable(0f) }
+    // Water-bubble wobble: kicked on every pop / release, rings out like a drop of liquid.
+    val jelly = remember { Animatable(0f) }
+    fun wobble(kick: Float) {
+        scope.launch {
+            jelly.snapTo(kick)
+            jelly.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 260f))
+        }
+    }
     var hover by remember { mutableIntStateOf(selected) }
     var dropletJob by remember { mutableStateOf<Job?>(null) }
 
@@ -128,17 +136,17 @@ fun LiquidTabBar(
     }
     fun centerOf(i: Int): Float = (i + 0.5f) * barWidthPx / tabs.size.coerceAtLeast(1)
 
-    /** Tap: a droplet travels from the old tab to the new one. */
+    /** Tap: a bubble pops up on the new tab, wobbles like water, then melts away. */
     fun glideTo(target: Int) {
-        val from = currentSelected
         currentOnSelect(target)
-        if (from < 0 || from == target || barWidthPx <= 0f) return
+        if (barWidthPx <= 0f) return
         dropletJob?.cancel()
         dropletJob = scope.launch {
-            lensX.snapTo(centerOf(from))
-            launch { lensScale.animateTo(0.78f, spring(dampingRatio = 0.6f, stiffness = 900f)) }
-            lensX.animateTo(centerOf(target), spring(dampingRatio = 0.8f, stiffness = 420f))
-            lensScale.animateTo(0f, spring(dampingRatio = 1f, stiffness = 520f))
+            lensX.snapTo(centerOf(target))
+            wobble(0.16f)
+            lensScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 650f))
+            kotlinx.coroutines.delay(140)
+            lensScale.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f))
         }
     }
 
@@ -213,7 +221,11 @@ fun LiquidTabBar(
                         currentOnSelect(chosen)
                         scope.launch { press.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 420f)) }
                         scope.launch { lensX.animateTo(centerOf(chosen), spring(dampingRatio = 0.78f, stiffness = 520f)) }
-                        scope.launch { lensScale.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f)) }
+                        wobble(-0.12f)
+                        scope.launch {
+                            kotlinx.coroutines.delay(120)
+                            lensScale.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f))
+                        }
                     }
                 },
         ) {
@@ -304,16 +316,22 @@ fun LiquidTabBar(
                         // (Reading lensX.value re-runs this block every frame it moves.)
                         val stretch = if (lensX.value.isNaN()) 0f else (abs(lensX.velocity) / (barWidthPx.coerceAtLeast(1f) * 9f)).coerceAtMost(0.16f)
                         val s = lensScale.value
-                        scaleX = s * (1f + stretch)
-                        scaleY = s * (1f - stretch * 0.6f)
-                        alpha = s.coerceIn(0f, 1f)
+                        val j = jelly.value
+                        scaleX = s * (1f + stretch + j)
+                        scaleY = s * (1f - stretch * 0.6f - j * 0.8f)
+                        // Opaque glass: it hides the icons underneath, so text never doubles.
+                        alpha = (s * 4f).coerceIn(0f, 1f)
                     }
                     .shadow(12.dp, pill, clip = false, ambientColor = colors.shadow, spotColor = colors.shadow)
                     .glassLayer(lensEffect, pill)
                     .drawBehind {
                         val c = center
                         drawRect(colors.lensFill)
-                        scale(Magnify, pivot = c) {
+                        // The layer is scaled by the bubble size; undo that so the view inside is
+                        // always exactly aligned, growing from 1x to the full magnification.
+                        val s = lensScale.value.coerceAtLeast(0.05f)
+                        val inner = (1f + (Magnify - 1f) * s) / s
+                        scale(inner, pivot = c) {
                             // Point under the lens centre, in screen and in bar coordinates.
                             translate(c.x - (barOrigin.x + lensX.value), c.y - (barOrigin.y + barHeightPx / 2f)) {
                                 drawLayer(backdrop)
