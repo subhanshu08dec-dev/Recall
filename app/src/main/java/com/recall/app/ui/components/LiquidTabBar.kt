@@ -123,6 +123,10 @@ fun LiquidTabBar(
     val lensX = remember { Animatable(0f) }
     val lensScale = remember { Animatable(0f) }
     val press = remember { Animatable(0f) }
+    var hover by remember { mutableIntStateOf(selected) }
+    var dropletJob by remember { mutableStateOf<Job?>(null) }
+    val pill = RoundedCornerShape(percent = 50)
+
     // ---- Liquid body physics ----
     // A damped spring integrated every frame. It is pulled towards the lens speed (stretch
     // while moving). Stop suddenly and it overshoots past zero: the drop squashes, then
@@ -150,6 +154,12 @@ fun LiquidTabBar(
         }
     }
 
+    fun slotOf(x: Float): Int {
+        if (barWidthPx <= 0f || tabs.isEmpty()) return currentSelected.coerceAtLeast(0)
+        return ((x / barWidthPx) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
+    }
+    fun centerOf(i: Int): Float = (i + 0.5f) * barWidthPx / tabs.size.coerceAtLeast(1)
+
     /** Release: the lens settles onto [target] and shrinks down into the selection capsule. */
     suspend fun settle(target: Int) {
         coroutineScope {
@@ -159,12 +169,6 @@ fun LiquidTabBar(
             lensScale.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 300f))
         }
     }
-
-    fun slotOf(x: Float): Int {
-        if (barWidthPx <= 0f || tabs.isEmpty()) return currentSelected.coerceAtLeast(0)
-        return ((x / barWidthPx) * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
-    }
-    fun centerOf(i: Int): Float = (i + 0.5f) * barWidthPx / tabs.size.coerceAtLeast(1)
 
     /** Tap: the selection lifts into a glass drop, flows to the new tab and sinks back in. */
     fun glideTo(target: Int) {
