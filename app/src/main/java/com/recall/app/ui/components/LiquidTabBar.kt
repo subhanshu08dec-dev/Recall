@@ -201,9 +201,11 @@ fun LiquidTabBar(
                 }
                 .graphicsLayer {
                     // iOS glass swells slightly while it is being pressed.
-                    val s = 1f + 0.035f * press.value
-                    scaleX = s
-                    scaleY = s
+                    // Like iOS: under a held finger the bar gets a little shorter and bulges
+                    // taller, as if the liquid were being squeezed towards the bubble.
+                    val p = press.value
+                    scaleX = 1f - 0.035f * p
+                    scaleY = 1f + 0.07f * p
                 }
                 .shadow(16.dp, pill, clip = false, ambientColor = colors.shadow, spotColor = colors.shadow)
                 .pointerInput(tabs.size) {
