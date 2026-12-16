@@ -61,6 +61,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -70,9 +76,9 @@ data class NavTab(val route: String, val label: String, val icon: ImageVector)
 
 /** Height of the glass tab bar; the + button beside it is a circle of the same size. */
 val LiquidBarHeight = 62.dp
-private val LensWidth = 82.dp
-private val LensHeight = 74.dp
-private const val Magnify = 1.3f
+private val LensWidth = 96.dp
+private val LensHeight = 72.dp
+private const val Magnify = 1.18f
 
 /**
  * iOS 26-style liquid glass tab bar.
@@ -97,7 +103,7 @@ fun LiquidTabBar(
     val scope = rememberCoroutineScope()
     val iconsLayer = rememberGraphicsLayer()
     val barEffect = rememberGlassEffect()
-    val lensEffect = rememberGlassEffect(blur = 0.dp, bezel = 24.dp, bend = 15.dp, chroma = 3.dp, saturation = 1.15f)
+    val lensEffect = rememberGlassEffect(blur = 0.dp, bezel = 22.dp, bend = 14.dp, chroma = 4.dp, saturation = 1.15f)
 
     // The gesture handler outlives recompositions, so always read the latest values.
     val currentSelected by rememberUpdatedState(selected)
@@ -117,18 +123,42 @@ fun LiquidTabBar(
     val lensX = remember { Animatable(0f) }
     val lensScale = remember { Animatable(0f) }
     val press = remember { Animatable(0f) }
-    // Water-bubble wobble: kicked on every pop / release, rings out like a drop of liquid.
-    val jelly = remember { Animatable(0f) }
-    fun wobble(kick: Float) {
-        scope.launch {
-            jelly.snapTo(kick)
-            jelly.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 260f))
+    // ---- Liquid body physics ----
+    // A damped spring integrated every frame. It is pulled towards the lens speed (stretch
+    // while moving). Stop suddenly and it overshoots past zero: the drop squashes, then
+    // springs back a couple of times — the "real wobble" of iOS liquid glass.
+    var jelly by remember { mutableFloatStateOf(0f) }
+    val jellyVel = remember { floatArrayOf(0f) }
+    fun wobble(kick: Float) { jellyVel[0] += kick * 40f }
+    LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) {
+            // Sleep (no frames, no battery) while the lens is hidden and at rest.
+            snapshotFlow { lensScale.value > 0.001f || abs(jelly) > 0.0005f || abs(jellyVel[0]) > 0.001f }.first { it }
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+                last = now
+                val speed = abs(lensX.velocity) / with(density) { 1000.dp.toPx() } // ~1 at a fast flick
+                val target = (speed * 0.22f).coerceAtMost(0.24f)
+                val k = 420f   // stiffness
+                val c = 13f    // damping (under-damped → visible wobble)
+                val acc = -k * (jelly - target) - c * jellyVel[0]
+                jellyVel[0] += acc * dt
+                jelly = (jelly + jellyVel[0] * dt).coerceIn(-0.22f, 0.3f)
+            }
+            if (lensScale.value <= 0.001f && abs(jelly) < 0.0005f) last = 0L
         }
     }
-    var hover by remember { mutableIntStateOf(selected) }
-    var dropletJob by remember { mutableStateOf<Job?>(null) }
 
-    val pill = RoundedCornerShape(percent = 50)
+    /** Release: the lens settles onto [target] and shrinks down into the selection capsule. */
+    suspend fun settle(target: Int) {
+        coroutineScope {
+            launch { lensX.animateTo(centerOf(target), spring(dampingRatio = 0.72f, stiffness = 380f)) }
+            launch { press.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 380f)) }
+            delay(90)
+            lensScale.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 300f))
+        }
+    }
 
     fun slotOf(x: Float): Int {
         if (barWidthPx <= 0f || tabs.isEmpty()) return currentSelected.coerceAtLeast(0)
@@ -136,17 +166,23 @@ fun LiquidTabBar(
     }
     fun centerOf(i: Int): Float = (i + 0.5f) * barWidthPx / tabs.size.coerceAtLeast(1)
 
-    /** Tap: a bubble pops up on the new tab, wobbles like water, then melts away. */
+    /** Tap: the selection lifts into a glass drop, flows to the new tab and sinks back in. */
     fun glideTo(target: Int) {
+        val from = currentSelected
         currentOnSelect(target)
         if (barWidthPx <= 0f) return
         dropletJob?.cancel()
         dropletJob = scope.launch {
-            lensX.snapTo(centerOf(target))
-            wobble(0.16f)
-            lensScale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 650f))
-            kotlinx.coroutines.delay(140)
-            lensScale.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f))
+            lensX.snapTo(centerOf(if (from in tabs.indices) from else target))
+            launch { lensScale.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 700f)) }
+            launch { press.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 600f)) }
+            if (from != target && from in tabs.indices) {
+                lensX.animateTo(centerOf(target), spring(dampingRatio = 0.68f, stiffness = 260f))
+            } else {
+                wobble(0.12f)
+                delay(160)
+            }
+            settle(target)
         }
     }
 
@@ -210,7 +246,7 @@ fun LiquidTabBar(
                             c.consume()
                             x = c.position.x.coerceIn(0f, barWidthPx)
                             val target = x
-                            scope.launch { lensX.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 1500f)) }
+                            scope.launch { lensX.animateTo(target, spring(dampingRatio = 0.75f, stiffness = 520f)) }
                             val h = slotOf(x)
                             if (h != hover) {
                                 hover = h
@@ -219,13 +255,7 @@ fun LiquidTabBar(
                         }
                         val chosen = slotOf(x)
                         currentOnSelect(chosen)
-                        scope.launch { press.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 420f)) }
-                        scope.launch { lensX.animateTo(centerOf(chosen), spring(dampingRatio = 0.78f, stiffness = 520f)) }
-                        wobble(-0.12f)
-                        scope.launch {
-                            kotlinx.coroutines.delay(120)
-                            lensScale.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f))
-                        }
+                        dropletJob = scope.launch { settle(chosen) }
                     }
                 },
         ) {
@@ -251,7 +281,7 @@ fun LiquidTabBar(
                         val h = size.height - inset * 2
                         val cx = (indicator.value + 0.5f) * slotW
                         val left = (cx - w / 2f).coerceIn(inset, size.width - inset - w.coerceAtMost(size.width - inset * 2))
-                        val fade = (1f - lensScale.value * 1.4f).coerceIn(0f, 1f)
+                        val fade = (1f - lensScale.value * 2.5f).coerceIn(0f, 1f)
                         drawRoundRect(
                             color = colors.selection.copy(alpha = colors.selection.alpha * fade),
                             topLeft = Offset(left, inset),
@@ -312,15 +342,16 @@ fun LiquidTabBar(
                     }
                     .size(LensWidth, LensHeight)
                     .graphicsLayer {
-                        // Liquid: the lens stretches along its motion and thins across it.
-                        // (Reading lensX.value re-runs this block every frame it moves.)
-                        val stretch = if (lensX.value.isNaN()) 0f else (abs(lensX.velocity) / (barWidthPx.coerceAtLeast(1f) * 9f)).coerceAtMost(0.16f)
+                        // Liquid body: stretch along the motion, thin across it (volume kept),
+                        // and the wobble overshoots into a squash after a sudden stop.
                         val s = lensScale.value
-                        val j = jelly.value
-                        scaleX = s * (1f + stretch + j)
-                        scaleY = s * (1f - stretch * 0.6f - j * 0.8f)
-                        // Opaque glass: it hides the icons underneath, so text never doubles.
-                        alpha = (s * 4f).coerceIn(0f, 1f)
+                        val j = jelly
+                        // Shrinking ends at the size of the selection capsule, so the drop
+                        // visibly turns into it instead of vanishing.
+                        val rest = 0.62f + 0.38f * s
+                        scaleX = rest * (1f + j)
+                        scaleY = rest / (1f + j * 0.9f)
+                        alpha = (s * 3f).coerceIn(0f, 1f)
                     }
                     .shadow(12.dp, pill, clip = false, ambientColor = colors.shadow, spotColor = colors.shadow)
                     .glassLayer(lensEffect, pill)
@@ -330,7 +361,7 @@ fun LiquidTabBar(
                         // The layer is scaled by the bubble size; undo that so the view inside is
                         // always exactly aligned, growing from 1x to the full magnification.
                         val s = lensScale.value.coerceAtLeast(0.05f)
-                        val inner = (1f + (Magnify - 1f) * s) / s
+                        val inner = (1f + (Magnify - 1f) * s) / (0.62f + 0.38f * s)
                         scale(inner, pivot = c) {
                             // Point under the lens centre, in screen and in bar coordinates.
                             translate(c.x - (barOrigin.x + lensX.value), c.y - (barOrigin.y + barHeightPx / 2f)) {
@@ -341,7 +372,7 @@ fun LiquidTabBar(
                             }
                         }
                         // A whisper of tint and a bright top reflection, like clear glass.
-                        drawRect(colors.tint.copy(alpha = if (colors.dark) 0.08f else 0.14f))
+                        drawRect(colors.tint.copy(alpha = if (colors.dark) 0.04f else 0.08f))
                         drawRect(
                             Brush.verticalGradient(
                                 0f to Color.White.copy(alpha = if (colors.dark) 0.16f else 0.30f),
@@ -352,7 +383,7 @@ fun LiquidTabBar(
                         )
                         // Prismatic rim. On Android 13+ the shader already splits colour at
                         // the edge, so this stays faint there; older phones rely on it.
-                        val rimAlpha = if (Build.VERSION.SDK_INT >= 33) 0.45f else 0.85f
+                        val rimAlpha = if (Build.VERSION.SDK_INT >= 33) 0.3f else 0.6f
                         val stroke = 2.dp.toPx()
                         drawRoundRect(
                             brush = Brush.sweepGradient(
